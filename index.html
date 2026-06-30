@@ -125,6 +125,14 @@ const TABLE = "sensor_readings";
 
 let tempChart = null, radarChart = null;
 
+// 把 Supabase 的 ISO 時間（如 2026-06-30T14:45:26+00:00）轉成本地 HH:MM:SS
+function timeOf(ts) {
+  if (!ts) return "--";
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return "--";
+  return d.toLocaleTimeString("zh-Hant", { hour12: false });
+}
+
 function stateClass(s) {
   if (s === "有人" || s === "移動") return "presence";
   if (s === "靜止") return "still";
@@ -159,7 +167,7 @@ function render(rows) {
   const chrono = [...rows].reverse(); // 時間由舊到新,給圖表用
 
   // 判斷資料新鮮度（最新一筆是否在 30 秒內）
-  const lastTime = new Date(latest.ts.replace(" ", "T") + "Z").getTime();
+  const lastTime = new Date(latest.ts).getTime();
   const ageSec = (Date.now() - lastTime) / 1000;
   const fresh = ageSec < 30;
   conn.innerHTML = fresh
@@ -173,7 +181,7 @@ function render(rows) {
       <div class="beacon ${sc}">${sc === "presence" ? "● ●" : sc === "still" ? "●" : "○"}</div>
       <div class="room-meta">
         <h2>${stateLabel(latest.radar_state)}</h2>
-        <div class="sub">最後讀值 ${latest.ts} · 距離 ${latest.move_cm ?? "--"} cm</div>
+        <div class="sub">最後讀值 ${timeOf(latest.ts)} · 距離 ${latest.move_cm ?? "--"} cm</div>
       </div>
     </div>
 
@@ -196,7 +204,7 @@ function render(rows) {
         <tbody>
           ${rows.slice(0, 12).map(r => `
             <tr>
-              <td>${r.ts ? r.ts.split(" ")[1] : "--"}</td>
+              <td>${timeOf(r.ts)}</td>
               <td><span class="tag ${stateClass(r.radar_state)}">${r.radar_state ?? "無"}</span></td>
               <td>${fmt(r.temp)}</td>
               <td>${fmt(r.humidity, 0)}</td>
@@ -216,7 +224,7 @@ function fmt(v, digits = 1) {
 }
 
 function drawCharts(chrono) {
-  const labels = chrono.map(r => r.ts ? r.ts.split(" ")[1] : "");
+  const labels = chrono.map(r => timeOf(r.ts));
   const temps = chrono.map(r => r.temp);
   const hums = chrono.map(r => r.humidity);
   const dist = chrono.map(r => r.move_cm);
