@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>生命徵象監測 · pi-zero-001</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #1a2129;
+    --panel-edge: #2a333d;
+    --ink: #e6edf3;
+    --ink-dim: #8b98a5;
+    --ink-faint: #5a6673;
+    --ok: #3fb950;
+    --still: #58a6ff;
+    --warn: #d29922;
+    --none: #6e7681;
+    --accent: #2f81f7;
+    --mono: 'SF Mono', 'Cascadia Code', Consolas, 'Roboto Mono', monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    line-height: 1.5;
+    padding: 24px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--panel-edge);
+    padding-bottom: 16px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  h1 { font-size: 18px; font-weight: 600; letter-spacing: 0.02em; }
+  h1 .device { font-family: var(--mono); color: var(--accent); font-size: 14px; }
+  .status-line { font-size: 13px; color: var(--ink-dim); font-family: var(--mono); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: pulse 2s infinite; }
+  .dot.stale { background: var(--none); }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
+
+  /* 狀態大燈 */
+  .room-status {
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: 12px;
+    padding: 28px;
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+  .beacon {
+    width: 96px; height: 96px; border-radius: 50%;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 600; text-align: center;
+    transition: all 0.4s;
+    border: 3px solid;
+  }
+  .beacon.presence { background: rgba(63,185,80,0.12); border-color: var(--ok); color: var(--ok); box-shadow: 0 0 24px rgba(63,185,80,0.3); }
+  .beacon.still    { background: rgba(88,166,255,0.12); border-color: var(--still); color: var(--still); box-shadow: 0 0 24px rgba(88,166,255,0.25); }
+  .beacon.empty    { background: rgba(110,118,129,0.1); border-color: var(--none); color: var(--ink-dim); }
+  .room-meta h2 { font-size: 26px; font-weight: 650; margin-bottom: 4px; }
+  .room-meta .sub { color: var(--ink-dim); font-size: 14px; font-family: var(--mono); }
+
+  /* 數值卡片 */
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  .metric {
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .metric .label { font-size: 12px; color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+  .metric .value { font-size: 28px; font-weight: 600; font-family: var(--mono); }
+  .metric .unit { font-size: 14px; color: var(--ink-dim); margin-left: 3px; }
+
+  /* 圖表 */
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 24px; }
+  .chart-box { background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 10px; padding: 18px; }
+  .chart-box h3 { font-size: 13px; font-weight: 600; color: var(--ink-dim); margin-bottom: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .chart-box canvas { max-height: 220px; }
+  @media (max-width: 760px) { .charts { grid-template-columns: 1fr; } }
+
+  /* 歷史表 */
+  .history { background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 10px; padding: 18px; }
+  .history h3 { font-size: 13px; font-weight: 600; color: var(--ink-dim); margin-bottom: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 13px; }
+  th { text-align: left; color: var(--ink-faint); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--panel-edge); font-size: 11px; text-transform: uppercase; }
+  td { padding: 8px 10px; border-bottom: 1px solid rgba(42,51,61,0.5); color: var(--ink-dim); }
+  tr:last-child td { border-bottom: none; }
+  .tag { padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+  .tag.presence { background: rgba(63,185,80,0.15); color: var(--ok); }
+  .tag.still { background: rgba(88,166,255,0.15); color: var(--still); }
+  .tag.empty { background: rgba(110,118,129,0.15); color: var(--ink-dim); }
+  .loading { text-align: center; color: var(--ink-faint); padding: 40px; font-family: var(--mono); }
+  footer { margin-top: 24px; text-align: center; color: var(--ink-faint); font-size: 12px; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<header>
+  <h1>生命徵象監測 <span class="device">pi-zero-001</span></h1>
+  <div class="status-line" id="conn"><span class="dot stale"></span>連線中…</div>
+</header>
+
+<div id="app"><div class="loading">載入資料中…</div></div>
+
+<footer>練功機儀表板 · 資料每 5 秒更新 · Supabase + Vercel</footer>
+
+<script>
+const SUPABASE_URL = "https://xdmfsvpkrtksdteoirjx.supabase.co";
+const SUPABASE_KEY = "sb_publishable_rGWC9dGL2mPyvJ-gF0WudA_N83X-6s2";
+const TABLE = "sensor_readings";
+
+let tempChart = null, radarChart = null;
+
+function stateClass(s) {
+  if (s === "有人" || s === "移動") return "presence";
+  if (s === "靜止") return "still";
+  return "empty";
+}
+function stateLabel(s) {
+  if (s === "有人") return "偵測到人";
+  if (s === "移動") return "偵測到移動";
+  if (s === "靜止") return "靜止 · 有人";
+  return "無人 / 無訊號";
+}
+
+async function fetchData() {
+  const url = `${SUPABASE_URL}/rest/v1/${TABLE}?select=*&order=ts.desc&limit=60`;
+  const res = await fetch(url, {
+    headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY }
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return await res.json();
+}
+
+function render(rows) {
+  const conn = document.getElementById("conn");
+  if (!rows.length) {
+    document.getElementById("app").innerHTML = '<div class="loading">資料表目前沒有資料。請讓 Pi 開始送資料後重整。</div>';
+    conn.innerHTML = '<span class="dot stale"></span>無資料';
+    return;
+  }
+
+  // 最新一筆
+  const latest = rows[0];
+  const chrono = [...rows].reverse(); // 時間由舊到新,給圖表用
+
+  // 判斷資料新鮮度（最新一筆是否在 30 秒內）
+  const lastTime = new Date(latest.ts.replace(" ", "T") + "Z").getTime();
+  const ageSec = (Date.now() - lastTime) / 1000;
+  const fresh = ageSec < 30;
+  conn.innerHTML = fresh
+    ? '<span class="dot live"></span>即時連線'
+    : `<span class="dot stale"></span>最後更新 ${Math.round(ageSec)} 秒前`;
+
+  const sc = stateClass(latest.radar_state);
+
+  document.getElementById("app").innerHTML = `
+    <div class="room-status">
+      <div class="beacon ${sc}">${sc === "presence" ? "● ●" : sc === "still" ? "●" : "○"}</div>
+      <div class="room-meta">
+        <h2>${stateLabel(latest.radar_state)}</h2>
+        <div class="sub">最後讀值 ${latest.ts} · 距離 ${latest.move_cm ?? "--"} cm</div>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><div class="label">溫度</div><div class="value">${fmt(latest.temp)}<span class="unit">°C</span></div></div>
+      <div class="metric"><div class="label">濕度</div><div class="value">${fmt(latest.humidity, 0)}<span class="unit">%</span></div></div>
+      <div class="metric"><div class="label">氣壓</div><div class="value">${fmt(latest.pressure, 0)}<span class="unit">hPa</span></div></div>
+      <div class="metric"><div class="label">熱像峰值</div><div class="value">${fmt(latest.thermal_max)}<span class="unit">°C</span></div></div>
+    </div>
+
+    <div class="charts">
+      <div class="chart-box"><h3>溫濕度趨勢</h3><canvas id="tempChart"></canvas></div>
+      <div class="chart-box"><h3>雷達距離 (cm)</h3><canvas id="radarChart"></canvas></div>
+    </div>
+
+    <div class="history">
+      <h3>近期讀值</h3>
+      <table>
+        <thead><tr><th>時間</th><th>狀態</th><th>溫</th><th>濕</th><th>熱像</th><th>距離</th></tr></thead>
+        <tbody>
+          ${rows.slice(0, 12).map(r => `
+            <tr>
+              <td>${r.ts ? r.ts.split(" ")[1] : "--"}</td>
+              <td><span class="tag ${stateClass(r.radar_state)}">${r.radar_state ?? "無"}</span></td>
+              <td>${fmt(r.temp)}</td>
+              <td>${fmt(r.humidity, 0)}</td>
+              <td>${fmt(r.thermal_max)}</td>
+              <td>${r.move_cm ?? "--"}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  drawCharts(chrono);
+}
+
+function fmt(v, digits = 1) {
+  return (v === null || v === undefined) ? "--" : Number(v).toFixed(digits);
+}
+
+function drawCharts(chrono) {
+  const labels = chrono.map(r => r.ts ? r.ts.split(" ")[1] : "");
+  const temps = chrono.map(r => r.temp);
+  const hums = chrono.map(r => r.humidity);
+  const dist = chrono.map(r => r.move_cm);
+
+  const gridColor = "rgba(42,51,61,0.6)";
+  const tickColor = "#8b98a5";
+  const commonOpts = {
+    responsive: true,
+    interaction: { intersect: false, mode: "index" },
+    plugins: { legend: { labels: { color: tickColor, font: { size: 11 } } } },
+    scales: {
+      x: { ticks: { color: tickColor, maxTicksLimit: 6, font: { size: 10 } }, grid: { color: gridColor } },
+      y: { ticks: { color: tickColor, font: { size: 10 } }, grid: { color: gridColor } }
+    }
+  };
+
+  if (tempChart) tempChart.destroy();
+  if (radarChart) radarChart.destroy();
+
+  tempChart = new Chart(document.getElementById("tempChart"), {
+    type: "line",
+    data: { labels, datasets: [
+      { label: "溫度 °C", data: temps, borderColor: "#d29922", backgroundColor: "rgba(210,153,34,0.1)", tension: 0.3, pointRadius: 0, borderWidth: 2, fill: true },
+      { label: "濕度 %", data: hums, borderColor: "#58a6ff", backgroundColor: "rgba(88,166,255,0.08)", tension: 0.3, pointRadius: 0, borderWidth: 2, yAxisID: "y1" }
+    ]},
+    options: { ...commonOpts, scales: { ...commonOpts.scales,
+      y1: { position: "right", ticks: { color: tickColor, font: { size: 10 } }, grid: { drawOnChartArea: false } } } }
+  });
+
+  radarChart = new Chart(document.getElementById("radarChart"), {
+    type: "line",
+    data: { labels, datasets: [
+      { label: "距離 cm", data: dist, borderColor: "#3fb950", backgroundColor: "rgba(63,185,80,0.1)", tension: 0.2, pointRadius: 0, borderWidth: 2, fill: true }
+    ]},
+    options: { ...commonOpts, plugins: { legend: { display: false } } }
+  });
+}
+
+async function tick() {
+  try {
+    const rows = await fetchData();
+    render(rows);
+  } catch (e) {
+    document.getElementById("conn").innerHTML = '<span class="dot stale"></span>連線錯誤: ' + e.message;
+  }
+}
+
+tick();
+setInterval(tick, 5000);
+</script>
+</body>
+</html>
