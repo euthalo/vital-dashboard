@@ -123,14 +123,20 @@ const SUPABASE_URL = "https://xdmfsvpkrtksdteoirjx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_rGWC9dGL2mPyvJ-gF0WudA_N83X-6s2";
 const TABLE = "sensor_readings";
 
+// 裝置所在地時區（設定值,非寫死邏輯）。
+// 練功機在港澳 → Asia/Hong_Kong。
+// 真產品：此值應隨每台裝置走（由 Supabase 裝置資料表讀出），
+//         賣到曼谷就設 Asia/Bangkok，顯示邏輯一行不用改。
+const DEVICE_TIMEZONE = "Asia/Hong_Kong";
+
 let tempChart = null, radarChart = null;
 
-// 把 Supabase 的 ISO 時間（如 2026-06-30T14:45:26+00:00）轉成本地 HH:MM:SS
+// 把 Supabase 的 ISO 時間（如 2026-06-30T14:45:26+00:00）依裝置時區顯示成 HH:MM:SS
 function timeOf(ts) {
   if (!ts) return "--";
   const d = new Date(ts);
   if (isNaN(d.getTime())) return "--";
-  return d.toLocaleTimeString("zh-Hant", { hour12: false });
+  return d.toLocaleTimeString("zh-Hant", { hour12: false, timeZone: DEVICE_TIMEZONE });
 }
 
 function stateClass(s) {
